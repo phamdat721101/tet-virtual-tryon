@@ -1,10 +1,11 @@
-import {
-  FilesetResolver,
+import type {
   ImageSegmenter,
+  ImageSource,
   PoseLandmarker,
-  type ImageSource,
-  type PoseLandmarkerResult,
+  PoseLandmarkerResult,
 } from '@mediapipe/tasks-vision';
+
+type MediaPipeModule = typeof import('@mediapipe/tasks-vision');
 
 const POSE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
@@ -70,7 +71,15 @@ export class VisionRuntime {
   private segImage: ImageSegmenter | null = null;
   private poseBuffer: Uint8Array | null = null;
   private segBuffer: Uint8Array | null = null;
+  private mpPromise: Promise<MediaPipeModule> | null = null;
   private initPromise: Promise<VisionDiagnostics> | null = null;
+
+  private loadMp(): Promise<MediaPipeModule> {
+    if (!this.mpPromise) {
+      this.mpPromise = import('@mediapipe/tasks-vision');
+    }
+    return this.mpPromise;
+  }
   private diagnostics: VisionDiagnostics = {
     stage: 'idle',
     delegate: 'CPU',
@@ -108,13 +117,14 @@ export class VisionRuntime {
 
       try {
         emit({ stage: 'loading-wasm', errorMessage: undefined });
-        const vision = await FilesetResolver.forVisionTasks('/wasm');
+        const mp = await this.loadMp();
+        const vision = await mp.FilesetResolver.forVisionTasks('/wasm');
 
         emit({ stage: 'loading-pose' });
         this.poseBuffer = await fetchModelBuffer(POSE_MODEL_URL);
 
         // Static photo pose uses CPU XNNPACK: ~35ms once, immune to GPU GL_CONTEXT_LOST_KHR
-        this.poseImage = await PoseLandmarker.createFromOptions(vision, {
+        this.poseImage = await mp.PoseLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetBuffer: this.poseBuffer.slice(), delegate: 'CPU' },
           runningMode: 'IMAGE',
           numPoses: 1,
@@ -125,7 +135,7 @@ export class VisionRuntime {
 
         let activeDelegate: 'GPU' | 'CPU' = 'CPU';
         if (mode === 'VIDEO') {
-          activeDelegate = await this.createVideoPose(vision);
+          activeDelegate = await this.createVideoPose(mp, vision);
         }
 
         emit({ stage: 'loading-segmenter', delegate: activeDelegate, poseReady: true });
@@ -133,14 +143,14 @@ export class VisionRuntime {
         let segmentationReady = false;
         try {
           this.segBuffer = await fetchModelBuffer(SEGMENTER_MODEL_URL);
-          this.segImage = await ImageSegmenter.createFromOptions(vision, {
+          this.segImage = await mp.ImageSegmenter.createFromOptions(vision, {
             baseOptions: { modelAssetBuffer: this.segBuffer.slice(), delegate: 'CPU' },
             runningMode: 'IMAGE',
             outputCategoryMask: true,
             outputConfidenceMasks: false,
           });
           if (mode === 'VIDEO') {
-            this.segVideo = await ImageSegmenter.createFromOptions(vision, {
+            this.segVideo = await mp.ImageSegmenter.createFromOptions(vision, {
               baseOptions: { modelAssetBuffer: this.segBuffer.slice(), delegate: activeDelegate },
               runningMode: 'VIDEO',
               outputCategoryMask: true,
@@ -170,12 +180,15 @@ export class VisionRuntime {
     return this.initPromise;
   }
 
-  private async createVideoPose(vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>): Promise<'GPU' | 'CPU'> {
+  private async createVideoPose(
+    mp: MediaPipeModule,
+    vision: Awaited<ReturnType<MediaPipeModule['FilesetResolver']['forVisionTasks']>>,
+  ): Promise<'GPU' | 'CPU'> {
     if (!this.poseBuffer) return 'CPU';
     const tryGpu = detectWebGL2Support();
     if (tryGpu) {
       try {
-        this.poseVideo = await PoseLandmarker.createFromOptions(vision, {
+        this.poseVideo = await mp.PoseLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetBuffer: this.poseBuffer.slice(), delegate: 'GPU' },
           runningMode: 'VIDEO',
           numPoses: 1,
@@ -188,7 +201,7 @@ export class VisionRuntime {
         // Fall back to CPU cleanly
       }
     }
-    this.poseVideo = await PoseLandmarker.createFromOptions(vision, {
+    this.poseVideo = await mp.PoseLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetBuffer: this.poseBuffer.slice(), delegate: 'CPU' },
       runningMode: 'VIDEO',
       numPoses: 1,
@@ -202,10 +215,11 @@ export class VisionRuntime {
   private async ensureVideoRunners(onStage?: (d: VisionDiagnostics) => void): Promise<void> {
     if (this.poseVideo) return;
     try {
-      const vision = await FilesetResolver.forVisionTasks('/wasm');
-      const delegate = await this.createVideoPose(vision);
+      const mp = await this.loadMp();
+      const vision = await mp.FilesetResolver.forVisionTasks('/wasm');
+      const delegate = await this.createVideoPose(mp, vision);
       if (this.segBuffer && !this.segVideo) {
-        this.segVideo = await ImageSegmenter.createFromOptions(vision, {
+        this.segVideo = await mp.ImageSegmenter.createFromOptions(vision, {
           baseOptions: { modelAssetBuffer: this.segBuffer.slice(), delegate },
           runningMode: 'VIDEO',
           outputCategoryMask: true,

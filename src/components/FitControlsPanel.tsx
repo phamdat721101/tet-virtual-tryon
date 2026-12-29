@@ -37,6 +37,8 @@ interface FitControlsPanelProps {
   canRunAiVton: boolean;
   aiVtonBusy: boolean;
   aiVtonError: string | null;
+  vtonConfig: VtonProviderConfig;
+  onChangeVtonConfig: (next: VtonProviderConfig) => void;
   onRunAiVton: (config: VtonProviderConfig) => void;
 }
 
@@ -96,11 +98,12 @@ export const FitControlsPanel: React.FC<FitControlsPanelProps> = ({
   canRunAiVton,
   aiVtonBusy,
   aiVtonError,
+  vtonConfig,
+  onChangeVtonConfig,
   onRunAiVton,
 }) => {
-  const [showAiDrawer, setShowAiDrawer] = useState(true);
-  const [provider, setProvider] = useState<VtonProviderConfig['provider']>('hf-idm-vton');
-  const [apiKey, setApiKey] = useState('');
+  const [showAiDrawer, setShowAiDrawer] = useState(false);
+  const { provider, apiKey } = vtonConfig;
 
   return (
     <aside className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-bg-panel/90 p-4 backdrop-blur-md">
@@ -317,7 +320,12 @@ export const FitControlsPanel: React.FC<FitControlsPanelProps> = ({
             </p>
             <select
               value={provider}
-              onChange={(e) => setProvider(e.target.value as VtonProviderConfig['provider'])}
+              onChange={(e) =>
+                onChangeVtonConfig({
+                  ...vtonConfig,
+                  provider: e.target.value as VtonProviderConfig['provider'],
+                })
+              }
               className="w-full rounded-lg border border-border-subtle bg-bg-elevated px-2.5 py-1.5 text-xs text-text-primary"
             >
               <option value="hf-idm-vton">IDM-VTON Miễn phí (Không cần API key)</option>
@@ -330,7 +338,9 @@ export const FitControlsPanel: React.FC<FitControlsPanelProps> = ({
                 <input
                   type="password"
                   value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
+                  onChange={(e) =>
+                    onChangeVtonConfig({ ...vtonConfig, apiKey: e.target.value })
+                  }
                   placeholder="fal_key_..."
                   className="w-full rounded-lg border border-border-subtle bg-bg-elevated py-1.5 pr-2.5 pl-8 text-xs text-text-primary placeholder:text-text-muted/60"
                 />

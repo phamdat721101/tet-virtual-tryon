@@ -147,6 +147,8 @@ export const GarmentRail: React.FC<GarmentRailProps> = ({
                   <img
                     src={thumbSrc}
                     alt={item.name}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-full max-w-full object-contain transition-transform duration-200 group-hover:scale-105"
                   />
                 </div>

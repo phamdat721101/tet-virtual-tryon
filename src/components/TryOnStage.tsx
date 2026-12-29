@@ -12,6 +12,10 @@ import {
   UserCheck,
   VideoOff,
   Loader2,
+  Link2,
+  Wand2,
+  RotateCcw,
+  SplitSquareHorizontal,
 } from 'lucide-react';
 import type {
   GarmentColorVariant,
@@ -37,7 +41,7 @@ import {
   renderAccessoryOverlay,
   renderGarmentMesh,
 } from '../engine/meshWarp';
-import { loadGarmentImage } from '../engine/textureCache';
+import { getGarmentPreviewUrl, loadGarmentImage } from '../engine/textureCache';
 import { visionRuntime, type VisionDiagnostics } from '../engine/visionService';
 
 export type StageSource = 'sample' | 'webcam' | 'photo';
@@ -74,10 +78,18 @@ interface TryOnStageProps {
   onStopWebcam: () => void;
   onWebcamError: (msg: string | null) => void;
   onUploadPhoto: (file: File) => void;
+  onUploadPhotoUrl: (url: string) => void;
   onSwitchToSample: () => void;
   onTakeSnapshot: () => void;
   webcamError: string | null;
   onTelemetry: (t: TrackingTelemetry) => void;
+  aiPrompt: string;
+  onChangeAiPrompt: (prompt: string) => void;
+  aiVtonBusy: boolean;
+  aiVtonError: string | null;
+  vtonProviderLabel: string;
+  onRunAiVton: () => void;
+  onClearAiVton: () => void;
 }
 
 const STAGE_W = 800;
@@ -141,10 +153,18 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     onStopWebcam,
     onWebcamError,
     onUploadPhoto,
+    onUploadPhotoUrl,
     onSwitchToSample,
     onTakeSnapshot,
     webcamError,
     onTelemetry,
+    aiPrompt,
+    onChangeAiPrompt,
+    aiVtonBusy,
+    aiVtonError,
+    vtonProviderLabel,
+    onRunAiVton,
+    onClearAiVton,
   },
   ref,
 ) {
@@ -161,7 +181,15 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
   const [draggingPin, setDraggingPin] = useState<keyof PinQuad | null>(null);
   const [noPoseInPhoto, setNoPoseInPhoto] = useState(false);
   const [photoLoadError, setPhotoLoadError] = useState<string | null>(null);
+  const [sampleImgLoaded, setSampleImgLoaded] = useState(false);
+  const [urlPopoverOpen, setUrlPopoverOpen] = useState(false);
+  const [personUrlInput, setPersonUrlInput] = useState('');
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [aiComparePct, setAiComparePct] = useState(100);
   const latestAutoQuadRef = useRef<PinQuad | null>(null);
+  const lastDrawnRectRef = useRef({ dx: 0, dy: 0, drawW: STAGE_W, drawH: STAGE_H });
+  const aiComparePctRef = useRef(aiComparePct);
+  aiComparePctRef.current = aiComparePct;
 
   const outfitImgRef = useRef<HTMLCanvasElement | null>(null);
   const accessoryImgRef = useRef<HTMLCanvasElement | null>(null);
@@ -222,6 +250,27 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     getPersonPhotoDataUrl: () => {
       const beforeCanvas = beforeCanvasRef.current;
       if (!beforeCanvas) return null;
+      const { dx, dy, drawW, drawH } = lastDrawnRectRef.current;
+      if (stateRef.current.source !== 'webcam' && drawW > 80 && drawH > 80) {
+        const crop = document.createElement('canvas');
+        crop.width = Math.round(drawW);
+        crop.height = Math.round(drawH);
+        const cCtx = crop.getContext('2d');
+        if (cCtx) {
+          cCtx.drawImage(
+            beforeCanvas,
+            dx,
+            dy,
+            drawW,
+            drawH,
+            0,
+            0,
+            crop.width,
+            crop.height,
+          );
+          return crop.toDataURL('image/jpeg', 0.92);
+        }
+      }
       return beforeCanvas.toDataURL('image/jpeg', 0.92);
     },
   }));
@@ -263,11 +312,13 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
   // Load demo studio model photo
   useEffect(() => {
     let cancelled = false;
+    setSampleImgLoaded(false);
     const img = new Image();
     img.onload = () => {
       if (!cancelled) {
         sampleImgRef.current = img;
         cachedMaskRef.current = null;
+        setSampleImgLoaded(true);
       }
     };
     img.src = sampleModel.imageUrl;
@@ -286,6 +337,9 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     }
     let cancelled = false;
     const img = new Image();
+    if (/^https?:\/\//i.test(uploadedPhotoUrl)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       if (!cancelled) {
         photoImgRef.current = img;
@@ -296,7 +350,7 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
       if (!cancelled) {
         photoImgRef.current = null;
         setPhotoLoadError(
-          'Trình duyệt không giải mã được file ảnh này (nếu là ảnh iPhone .HEIC, hãy chọn JPG hoặc PNG).',
+          'Không giải mã được ảnh này (file .HEIC hoặc URL chặn CORS — hãy chọn JPG/PNG hoặc tải file về máy).',
         );
       }
     };
@@ -312,6 +366,7 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
       aiResultImgRef.current = null;
       return;
     }
+    setAiComparePct(100);
     let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -324,11 +379,15 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     };
   }, [aiVtonResultUrl]);
 
-  // Initialize MediaPipe Vision across all modes (VIDEO for webcam, IMAGE for static models/photos)
+  // Initialize MediaPipe Vision (slightly deferred in sample mode so hero photos paint first)
   useEffect(() => {
-    visionRuntime
-      .ensureInitialized(source === 'webcam' ? 'VIDEO' : 'IMAGE', setVisionDiag)
-      .then(setVisionDiag);
+    const delayMs = source === 'sample' ? 350 : 0;
+    const timer = setTimeout(() => {
+      visionRuntime
+        .ensureInitialized(source === 'webcam' ? 'VIDEO' : 'IMAGE', setVisionDiag)
+        .then(setVisionDiag);
+    }, delayMs);
+    return () => clearTimeout(timer);
   }, [source]);
 
   // Manage webcam MediaStream lifecycle
@@ -446,6 +505,7 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
               dx = (STAGE_W - drawW) / 2;
             }
             lastDrawnRect = { dx, dy, drawW, drawH };
+            lastDrawnRectRef.current = lastDrawnRect;
             bCtx.fillStyle = '#120b0d';
             bCtx.fillRect(0, 0, STAGE_W, STAGE_H);
             bCtx.drawImage(img, dx, dy, drawW, drawH);
@@ -454,9 +514,24 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
           const { dx, dy, drawW, drawH } = lastDrawnRect;
 
           if (st.aiVtonResultUrl && aiResultImgRef.current?.complete) {
+            const splitX = dx + (drawW * aiComparePctRef.current) / 100;
             ctx.fillStyle = '#120b0d';
             ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+            ctx.drawImage(beforeCanvas, 0, 0);
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(dx, dy, Math.max(0, splitX - dx), drawH);
+            ctx.clip();
             ctx.drawImage(aiResultImgRef.current, dx, dy, drawW, drawH);
+            ctx.restore();
+            if (aiComparePctRef.current > 2 && aiComparePctRef.current < 98) {
+              ctx.strokeStyle = '#facc15';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(splitX, dy);
+              ctx.lineTo(splitX, dy + drawH);
+              ctx.stroke();
+            }
           } else {
             ctx.clearRect(0, 0, STAGE_W, STAGE_H);
             ctx.drawImage(beforeCanvas, 0, 0);
@@ -758,6 +833,15 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
             />
           </label>
 
+          <button
+            type="button"
+            onClick={() => setUrlPopoverOpen((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border-subtle bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text-muted transition hover:border-tet-gold/40 hover:text-text-primary"
+          >
+            <Link2 className="size-3.5 text-tet-gold" />
+            <span>Dán Link Ảnh</span>
+          </button>
+
           {source !== 'sample' && (
             <button
               type="button"
@@ -780,9 +864,57 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
         </button>
       </div>
 
-      {/* Main AR Stage Canvas */}
+      {/* Optional Add-by-URL inline bar (Picsart Add a URL parity) */}
+      {urlPopoverOpen && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!personUrlInput.trim()) return;
+            onUploadPhotoUrl(personUrlInput);
+            setPersonUrlInput('');
+            setUrlPopoverOpen(false);
+          }}
+          className="flex flex-wrap items-center gap-2 border-b border-border-subtle bg-bg-elevated/90 px-4 py-2 text-xs"
+        >
+          <input
+            type="url"
+            value={personUrlInput}
+            onChange={(e) => setPersonUrlInput(e.target.value)}
+            placeholder="Dán URL ảnh người (https://.../portrait.jpg)"
+            className="min-w-52 flex-1 rounded-lg border border-border-subtle bg-bg-base px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted/60"
+          />
+          <button
+            type="submit"
+            className="cursor-pointer rounded-lg bg-tet-gold px-3 py-1.5 font-semibold text-bg-base hover:brightness-110"
+          >
+            Dùng Ảnh Này
+          </button>
+          <button
+            type="button"
+            onClick={() => setUrlPopoverOpen(false)}
+            className="cursor-pointer rounded-lg border border-border-subtle px-2.5 py-1.5 text-text-muted hover:text-text-primary"
+          >
+            Đóng
+          </button>
+        </form>
+      )}
+
+      {/* Main AR Stage Canvas (supports Drag & Drop file upload) */}
       <div
-        className="relative aspect-[4/3] w-full bg-black select-none"
+        className={`relative aspect-[4/3] w-full bg-black select-none ${
+          isDraggingFile ? 'ring-2 ring-tet-gold ring-inset' : ''
+        }`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(true);
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f && f.type.startsWith('image/')) onUploadPhoto(f);
+        }}
         onPointerMove={(e) => {
           if (!draggingPin || !displayedPins) return;
           const pt = toStageCoords(e.clientX, e.clientY);
@@ -829,6 +961,55 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
           </div>
         )}
 
+        {source === 'sample' && !sampleImgLoaded && (
+          <div className="absolute inset-0 flex items-center justify-center bg-bg-base/80 text-xs text-tet-gold">
+            <span className="inline-flex items-center gap-2 rounded-full border border-tet-gold/40 bg-black/75 px-3.5 py-2 backdrop-blur-sm">
+              <Loader2 className="size-3.5 animate-spin" />
+              Đang tải ảnh mẫu Studio Tết...
+            </span>
+          </div>
+        )}
+
+        {(source === 'photo' || source === 'sample') && aiVtonResultUrl && (
+          <div className="absolute inset-x-4 bottom-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-tet-gold/45 bg-black/80 px-3.5 py-2 text-xs backdrop-blur-md">
+            <div className="flex items-center gap-2">
+              <SplitSquareHorizontal className="size-3.5 text-tet-gold" />
+              <span className="font-semibold text-tet-gold">Kết quả AI</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={aiComparePct}
+                onChange={(e) => setAiComparePct(Number(e.target.value))}
+                aria-label="So sánh Trước / Sau AI"
+                className="h-1.5 w-28 cursor-pointer accent-tet-gold"
+              />
+              <span className="font-mono text-[11px] text-text-muted">{aiComparePct}%</span>
+              <button
+                type="button"
+                onClick={() => setAiComparePct((v) => (v === 50 ? 100 : 50))}
+                className="cursor-pointer rounded-md border border-border-subtle px-2 py-0.5 text-[11px] text-text-primary hover:border-tet-gold/50"
+              >
+                {aiComparePct === 50 ? '100% AI' : '50/50'}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClearAiVton}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-bg-elevated px-2.5 py-1 text-[11px] font-medium text-text-primary hover:text-tet-gold"
+            >
+              <RotateCcw className="size-3" />
+              Quay lại AR Mesh
+            </button>
+          </div>
+        )}
+
+        {isDraggingFile && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/70 text-sm font-semibold text-tet-gold backdrop-blur-xs">
+            Thả ảnh của bạn vào đây để thử đồ Tết ngay
+          </div>
+        )}
+
         {/* Loading / Error / Hint Overlays */}
         {(source === 'webcam' || source === 'photo') &&
           visionDiag.stage !== 'ready' &&
@@ -871,6 +1052,81 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
           </div>
         )}
       </div>
+
+      {/* Picsart-style AI Prompt & Reference Bar */}
+      {source !== 'webcam' && (
+        <div className="border-t border-border-subtle bg-bg-base/90 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2 rounded-xl border border-border-subtle bg-bg-panel px-2.5 py-1.5 text-xs">
+              <img
+                src={getGarmentPreviewUrl(activeOutfit, outfitVariant)}
+                alt={activeOutfit.name}
+                className="size-6 rounded object-contain"
+              />
+              <span className="max-w-32 truncate font-medium text-tet-gold">
+                Ref: {activeOutfit.name}
+              </span>
+            </div>
+
+            <input
+              type="text"
+              value={aiPrompt}
+              onChange={(e) => onChangeAiPrompt(e.target.value)}
+              placeholder="Mô tả kiểu trang phục hoặc giữ nguyên mẫu đang chọn..."
+              className="min-w-52 flex-1 rounded-xl border border-border-subtle bg-bg-panel px-3 py-2 text-xs text-text-primary placeholder:text-text-muted/60 focus:border-tet-gold/60 focus:outline-none"
+            />
+
+            <button
+              type="button"
+              disabled={aiVtonBusy || (source === 'photo' && !uploadedPhotoUrl)}
+              onClick={onRunAiVton}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-tet-red to-amber-500 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-tet-red/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {aiVtonBusy ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  Đang ghép AI...
+                </>
+              ) : (
+                <>
+                  <Wand2 className="size-3.5" />
+                  Thử AI Siêu Thực ({vtonProviderLabel})
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-text-muted">Gợi ý:</span>
+              {[
+                {
+                  label: 'Áo dài đỏ thêu mai vàng',
+                  text: 'Traditional Vietnamese crimson silk Ao Dai with delicate gold apricot embroidery, tailored fit',
+                },
+                {
+                  label: 'Blazer đỏ đô sang trọng',
+                  text: 'Tailored burgundy luxury wool blazer over crisp white shirt with natural lighting folds',
+                },
+                {
+                  label: 'Sơ mi lụa champagne',
+                  text: 'Luxury champagne silk button-down dress shirt with natural fabric drape and soft studio shadow',
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() => onChangeAiPrompt(chip.text)}
+                  className="cursor-pointer rounded-full border border-border-subtle bg-bg-panel px-2.5 py-0.5 text-[11px] text-text-muted transition hover:border-tet-gold/45 hover:text-tet-gold"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            {aiVtonError && <span className="text-red-300">{aiVtonError}</span>}
+          </div>
+        </div>
+      )}
     </div>
   );
 });

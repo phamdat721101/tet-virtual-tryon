@@ -63,6 +63,13 @@ export function App() {
   const [aiVtonBusy, setAiVtonBusy] = useState(false);
   const [aiVtonError, setAiVtonError] = useState<string | null>(null);
   const [aiVtonResultUrl, setAiVtonResultUrl] = useState<string | null>(null);
+  const [vtonConfig, setVtonConfig] = useState<VtonProviderConfig>({
+    provider: 'hf-idm-vton',
+    apiKey: '',
+  });
+  const [aiPrompt, setAiPrompt] = useState(
+    TET_CATALOG[0].aiDescription ?? TET_CATALOG[0].name,
+  );
 
   const [telemetry, setTelemetry] = useState<TrackingTelemetry>({
     fps: 60,
@@ -113,6 +120,7 @@ export function App() {
         setActiveAccessoryId((prev) => (prev === item.id ? null : item.id));
       } else {
         setActiveOutfitId(item.id);
+        setAiPrompt(item.aiDescription ?? item.name);
       }
     },
     [],
@@ -143,23 +151,31 @@ export function App() {
     setSource('photo');
   };
 
+  const handleUploadPhotoUrl = (url: string) => {
+    const clean = url.trim();
+    if (!clean) return;
+    setUploadedPhotoUrl(clean);
+    setManualPins(null);
+    setAiVtonResultUrl(null);
+    setAiVtonError(null);
+    setSource('photo');
+  };
+
   const handleTakeSnapshot = () => {
     const cap = stageRef.current?.captureSnapshot();
     if (cap) setSnapshot(cap);
   };
 
-  const handleRunAiVton = async (config: VtonProviderConfig) => {
+  const handleRunAiVton = async (config: VtonProviderConfig = vtonConfig) => {
     const personUrl = stageRef.current?.getPersonPhotoDataUrl();
     if (!personUrl) return;
     const garmentUrl = getGarmentPreviewUrl(activeOutfit, outfitVariant);
     setAiVtonBusy(true);
     setAiVtonError(null);
-    const res = await runGenerativeVton(
-      personUrl,
-      garmentUrl,
-      config,
-      activeOutfit.aiDescription ?? activeOutfit.name,
-    );
+    const desc =
+      aiPrompt.trim() ||
+      `${activeOutfit.aiDescription ?? activeOutfit.name} (${outfitVariant.label})`;
+    const res = await runGenerativeVton(personUrl, garmentUrl, config, desc);
     setAiVtonBusy(false);
     if (res.ok) {
       setAiVtonResultUrl(res.imageUrl);
@@ -263,10 +279,28 @@ export function App() {
               onStopWebcam={() => setSource('sample')}
               onWebcamError={setWebcamError}
               onUploadPhoto={handleUploadPhoto}
-              onSwitchToSample={() => setSource('sample')}
+              onUploadPhotoUrl={handleUploadPhotoUrl}
+              onSwitchToSample={() => {
+                setAiVtonResultUrl(null);
+                setAiVtonError(null);
+                setSource('sample');
+              }}
               onTakeSnapshot={handleTakeSnapshot}
               webcamError={webcamError}
               onTelemetry={setTelemetry}
+              aiPrompt={aiPrompt}
+              onChangeAiPrompt={setAiPrompt}
+              aiVtonBusy={aiVtonBusy}
+              aiVtonError={aiVtonError}
+              vtonProviderLabel={
+                vtonConfig.provider === 'hf-idm-vton'
+                  ? 'IDM-VTON Miễn phí'
+                  : vtonConfig.provider === 'fal-fashn'
+                    ? 'fal.ai FASHN v1.6'
+                    : 'fal.ai IDM-VTON'
+              }
+              onRunAiVton={() => handleRunAiVton(vtonConfig)}
+              onClearAiVton={() => setAiVtonResultUrl(null)}
             />
 
             {/* Quick mode explanation cards */}
@@ -330,6 +364,8 @@ export function App() {
               canRunAiVton={source === 'photo' ? Boolean(uploadedPhotoUrl) : source === 'sample'}
               aiVtonBusy={aiVtonBusy}
               aiVtonError={aiVtonError}
+              vtonConfig={vtonConfig}
+              onChangeVtonConfig={setVtonConfig}
               onRunAiVton={handleRunAiVton}
             />
           </div>
