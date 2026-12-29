@@ -74,3 +74,39 @@ Fixed Chrome GL_CONTEXT_LOST_KHR GPU process crash (exit_code=8704) by switching
 ### Next steps
 
 Run npm run dev in ~/pqd/tet-virtual-tryon if you want to start the server again and test uploading photos.
+
+## Session 2026-12-29T08:17:31.972Z
+
+### Current goal
+
+Commit and push ~/pqd/tet-virtual-tryon to a new GitHub repo and deploy to Vercel
+
+### Latest output or blocker
+
+Committed da8e95b (34 files) to https://github.com/phamdat721101/tet-virtual-tryon and deployed production build to https://tet-virtual-tryon.vercel.app (verified HTTP 200, application/wasm headers, and live Chrome screenshot).
+
+### Attempted solutions
+
+- None recorded.
+
+### Next steps
+
+Project is live on Vercel and synced with GitHub main; commit docs/state/active_session.md if you want the final handoff snapshot in git.
+
+## Session 2026-12-29T09:44:03.864Z
+
+### Current goal
+
+Upgrade tet-virtual-tryon to real studio clothes, studio models, and Picsart-style AI try-on
+
+### Latest output or blocker
+
+14 tests passed, production build clean, headless Chrome QA screenshots verified, zero console errors
+
+### Attempted solutions
+
+- None recorded.
+
+### Next steps
+
+Push main and deploy production build to Vercel

@@ -152,6 +152,7 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
   const beforeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const photoImgRef = useRef<HTMLImageElement | null>(null);
+  const sampleImgRef = useRef<HTMLImageElement | null>(null);
   const aiResultImgRef = useRef<HTMLImageElement | null>(null);
 
   const [visionDiag, setVisionDiag] = useState<VisionDiagnostics>(() =>
@@ -259,6 +260,22 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     };
   }, [activeAccessory, accessoryVariant]);
 
+  // Load demo studio model photo
+  useEffect(() => {
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) {
+        sampleImgRef.current = img;
+        cachedMaskRef.current = null;
+      }
+    };
+    img.src = sampleModel.imageUrl;
+    return () => {
+      cancelled = true;
+    };
+  }, [sampleModel]);
+
   // Load uploaded photo image element
   useEffect(() => {
     setNoPoseInPhoto(false);
@@ -307,13 +324,11 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     };
   }, [aiVtonResultUrl]);
 
-  // Initialize MediaPipe Vision when entering webcam or photo mode
+  // Initialize MediaPipe Vision across all modes (VIDEO for webcam, IMAGE for static models/photos)
   useEffect(() => {
-    if (source === 'webcam' || source === 'photo') {
-      visionRuntime
-        .ensureInitialized(source === 'webcam' ? 'VIDEO' : 'IMAGE', setVisionDiag)
-        .then(setVisionDiag);
-    }
+    visionRuntime
+      .ensureInitialized(source === 'webcam' ? 'VIDEO' : 'IMAGE', setVisionDiag)
+      .then(setVisionDiag);
   }, [source]);
 
   // Manage webcam MediaStream lifecycle
@@ -375,11 +390,12 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
     let fpsFrames = 0;
     let fpsWindowStart = performance.now();
     let currentFps = 60;
-    let lastDrawnPhotoRef: HTMLImageElement | null = null;
+    let lastDrawnKey: string | null = null;
+    let lastDrawnImg: HTMLImageElement | null = null;
     let lastDrawnRect = { dx: 0, dy: 0, drawW: STAGE_W, drawH: STAGE_H };
-    let lastPosePhotoRef: HTMLImageElement | null = null;
-    let lastSegPhotoRef: HTMLImageElement | null = null;
-    let cachedPhotoLandmarks: Landmark3D[] | null = null;
+    let lastPoseKey: string | null = null;
+    let lastSegKey: string | null = null;
+    let cachedStaticLandmarks: Landmark3D[] | null = null;
 
     const renderFrame = (now: number) => {
       const canvas = canvasRef.current;
@@ -404,12 +420,80 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
       let segSource: CanvasImageSource | null = null;
       let effectiveMirror = false;
 
-      if (st.source === 'sample') {
-        const phase = now * 0.0014;
-        landmarks = st.sampleModel.draw(bCtx, STAGE_W, STAGE_H, phase);
-        ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-        ctx.drawImage(beforeCanvas, 0, 0);
+      if (st.source === 'sample' || st.source === 'photo') {
+        const img = st.source === 'photo' ? photoImgRef.current : sampleImgRef.current;
+        if (img && img.complete && img.naturalWidth > 0) {
+          const imgKey = `${st.source}:${st.source === 'sample' ? st.sampleModel.id : ''}:${img.src}`;
+          if (lastDrawnKey !== imgKey || lastDrawnImg !== img) {
+            lastDrawnKey = imgKey;
+            lastDrawnImg = img;
+            lastPoseKey = null;
+            lastSegKey = null;
+            cachedStaticLandmarks = null;
+
+            // Contain-fit portrait or uploaded photo inside 800x600 stage once per load
+            const pRatio = img.naturalWidth / img.naturalHeight;
+            const cRatio = STAGE_W / STAGE_H;
+            let drawW = STAGE_W;
+            let drawH = STAGE_H;
+            let dx = 0;
+            let dy = 0;
+            if (pRatio > cRatio) {
+              drawH = STAGE_W / pRatio;
+              dy = (STAGE_H - drawH) / 2;
+            } else {
+              drawW = STAGE_H * pRatio;
+              dx = (STAGE_W - drawW) / 2;
+            }
+            lastDrawnRect = { dx, dy, drawW, drawH };
+            bCtx.fillStyle = '#120b0d';
+            bCtx.fillRect(0, 0, STAGE_W, STAGE_H);
+            bCtx.drawImage(img, dx, dy, drawW, drawH);
+          }
+
+          const { dx, dy, drawW, drawH } = lastDrawnRect;
+
+          if (st.aiVtonResultUrl && aiResultImgRef.current?.complete) {
+            ctx.fillStyle = '#120b0d';
+            ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+            ctx.drawImage(aiResultImgRef.current, dx, dy, drawW, drawH);
+          } else {
+            ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+            ctx.drawImage(beforeCanvas, 0, 0);
+
+            const diag = visionRuntime.getDiagnostics();
+            if (lastPoseKey !== imgKey && diag.poseReady) {
+              lastPoseKey = imgKey;
+              const poseRes = visionRuntime.detectPoseImage(beforeCanvas);
+              if (poseRes?.landmarks?.[0]) {
+                cachedStaticLandmarks = poseRes.landmarks[0];
+                if (st.source === 'photo') setNoPoseInPhoto(false);
+              } else {
+                cachedStaticLandmarks = null;
+                if (st.source === 'photo') setNoPoseInPhoto(true);
+              }
+            }
+            if (lastSegKey !== imgKey && diag.segmentationReady) {
+              lastSegKey = imgKey;
+              visionRuntime.segmentImage(beforeCanvas, (mask, mw, mh) => {
+                cachedMaskRef.current = {
+                  data: new Uint8Array(mask),
+                  width: mw,
+                  height: mh,
+                };
+              });
+            }
+            landmarks =
+              cachedStaticLandmarks ??
+              (st.source === 'sample' ? st.sampleModel.fallbackLandmarks : null);
+            segSource = beforeCanvas;
+          }
+        } else {
+          ctx.fillStyle = '#140c0e';
+          ctx.fillRect(0, 0, STAGE_W, STAGE_H);
+        }
       } else if (st.source === 'webcam') {
+        lastDrawnKey = null;
         const video = videoRef.current;
         effectiveMirror = st.mirrorX;
         if (video && video.readyState >= 2 && video.videoWidth > 0) {
@@ -474,73 +558,6 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
           ctx.textAlign = 'center';
           ctx.fillText('Đang kết nối Camera...', STAGE_W / 2, STAGE_H / 2);
         }
-      } else if (st.source === 'photo') {
-        const photo = photoImgRef.current;
-        if (photo && photo.complete && photo.naturalWidth > 0) {
-          if (lastDrawnPhotoRef !== photo) {
-            lastDrawnPhotoRef = photo;
-            // Contain-fit uploaded photo inside 800x600 stage once per photo load
-            const pRatio = photo.naturalWidth / photo.naturalHeight;
-            const cRatio = STAGE_W / STAGE_H;
-            let drawW = STAGE_W;
-            let drawH = STAGE_H;
-            let dx = 0;
-            let dy = 0;
-            if (pRatio > cRatio) {
-              drawH = STAGE_W / pRatio;
-              dy = (STAGE_H - drawH) / 2;
-            } else {
-              drawW = STAGE_H * pRatio;
-              dx = (STAGE_W - drawW) / 2;
-            }
-            lastDrawnRect = { dx, dy, drawW, drawH };
-            bCtx.fillStyle = '#120b0d';
-            bCtx.fillRect(0, 0, STAGE_W, STAGE_H);
-            bCtx.drawImage(photo, dx, dy, drawW, drawH);
-          }
-
-          const { dx, dy, drawW, drawH } = lastDrawnRect;
-
-          // If generative AI VTON output is active, display it directly
-          if (st.aiVtonResultUrl && aiResultImgRef.current?.complete) {
-            ctx.fillStyle = '#120b0d';
-            ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-            ctx.drawImage(aiResultImgRef.current, dx, dy, drawW, drawH);
-          } else {
-            ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-            ctx.drawImage(beforeCanvas, 0, 0);
-
-            const diag = visionRuntime.getDiagnostics();
-            if (lastPosePhotoRef !== photo && diag.poseReady) {
-              lastPosePhotoRef = photo;
-              // Always run static photo pose on the 800x600 beforeCanvas (contain-fitted)
-              // so oversized 4K uploads don't blow up memory and coords align 1:1.
-              const poseRes = visionRuntime.detectPoseImage(beforeCanvas);
-              if (poseRes?.landmarks?.[0]) {
-                cachedPhotoLandmarks = poseRes.landmarks[0];
-                setNoPoseInPhoto(false);
-              } else {
-                cachedPhotoLandmarks = null;
-                setNoPoseInPhoto(true);
-              }
-            }
-            if (lastSegPhotoRef !== photo && diag.segmentationReady) {
-              lastSegPhotoRef = photo;
-              visionRuntime.segmentImage(beforeCanvas, (mask, mw, mh) => {
-                cachedMaskRef.current = {
-                  data: new Uint8Array(mask),
-                  width: mw,
-                  height: mh,
-                };
-              });
-            }
-            landmarks = cachedPhotoLandmarks;
-            segSource = beforeCanvas;
-          }
-        } else {
-          ctx.fillStyle = '#140c0e';
-          ctx.fillRect(0, 0, STAGE_W, STAGE_H);
-        }
       }
 
       if (landmarks) {
@@ -577,7 +594,8 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
         latestAutoQuadRef.current = torsoFit.quad;
       }
 
-      const skipOutfitMesh = st.source === 'photo' && Boolean(st.aiVtonResultUrl);
+      const skipOutfitMesh =
+        (st.source === 'photo' || st.source === 'sample') && Boolean(st.aiVtonResultUrl);
 
       if (!skipOutfitMesh && activeQuad && outfitImgRef.current) {
         const mesh = buildSubdividedMesh(
@@ -594,10 +612,15 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
       if (
         !skipOutfitMesh &&
         st.occlusionEnabled &&
-        (st.source === 'webcam' || st.source === 'photo') &&
         segSource &&
         cachedMaskRef.current
       ) {
+        const neckCutoffNorm = torsoFit
+          ? Math.max(
+              0.24,
+              Math.min(0.46, (torsoFit.shoulderMid.y - torsoFit.shoulderSpanPx * 0.04) / STAGE_H),
+            )
+          : 0.34;
         occlusionRef.current.apply(
           ctx,
           segSource,
@@ -608,6 +631,7 @@ export const TryOnStage = forwardRef<TryOnStageHandle, TryOnStageProps>(function
           STAGE_H,
           false, // beforeCanvas is already mirrored
           false,
+          neckCutoffNorm,
         );
       }
 

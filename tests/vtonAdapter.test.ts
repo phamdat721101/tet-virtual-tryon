@@ -58,4 +58,92 @@ describe('runGenerativeVton adapter', () => {
       expect(res.errorClass).toBe('critical');
     }
   });
+
+  it('runs free HuggingFace IDM-VTON Gradio upload + call + SSE completion without API key', async () => {
+    const sseBody = [
+      'event: generating',
+      'data: null',
+      '',
+      'event: complete',
+      'data: [{"url":"https://yisol-idm-vton.hf.space/gradio_api/file=/tmp/out.png"}]',
+      '',
+    ].join('\n');
+
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      // data/asset fetches for person + garment blobs
+      .mockResolvedValueOnce(new Response(new Blob(['p'], { type: 'image/jpeg' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(new Blob(['g'], { type: 'image/png' }), { status: 200 }))
+      // Gradio uploads for person + garment
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(['/tmp/person.jpg']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(['/tmp/garment.png']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      // /gradio_api/call/tryon
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ event_id: 'evt_123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      // SSE stream
+      .mockResolvedValueOnce(new Response(sseBody, { status: 200 }));
+
+    const res = await runGenerativeVton(
+      'data:image/jpeg;base64,a',
+      '/garments/ao-dai-hoa-mai.png',
+      { provider: 'hf-idm-vton', apiKey: '' },
+      'Vietnamese crimson Ao Dai dress',
+    );
+    expect(spy).toHaveBeenCalledTimes(6);
+    expect(res).toEqual({
+      ok: true,
+      imageUrl: 'https://yisol-idm-vton.hf.space/gradio_api/file=/tmp/out.png',
+      provider: 'hf-idm-vton',
+    });
+  });
+
+  it('returns readable Vietnamese error when free HF space hits daily GPU quota', async () => {
+    const errSse = 'event: error\ndata: "You have exceeded your GPU quota"\n\n';
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(new Blob(['p'], { type: 'image/jpeg' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(new Blob(['g'], { type: 'image/png' }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(['/tmp/person.jpg']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(['/tmp/garment.png']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ event_id: 'evt_quota' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(errSse, { status: 200 }));
+
+    const res = await runGenerativeVton(
+      'data:image/jpeg;base64,a',
+      '/garments/ao-dai-hoa-mai.png',
+      { provider: 'hf-idm-vton', apiKey: '' },
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.message).toContain('GPU miễn phí');
+    }
+  });
 });

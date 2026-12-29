@@ -98,8 +98,8 @@ export const FitControlsPanel: React.FC<FitControlsPanelProps> = ({
   aiVtonError,
   onRunAiVton,
 }) => {
-  const [showAiDrawer, setShowAiDrawer] = useState(false);
-  const [provider, setProvider] = useState<VtonProviderConfig['provider']>('fal-fashn');
+  const [showAiDrawer, setShowAiDrawer] = useState(true);
+  const [provider, setProvider] = useState<VtonProviderConfig['provider']>('hf-idm-vton');
   const [apiKey, setApiKey] = useState('');
 
   return (
@@ -311,27 +311,31 @@ export const FitControlsPanel: React.FC<FitControlsPanelProps> = ({
         {showAiDrawer && (
           <div className="mt-2.5 space-y-2 border-t border-border-subtle pt-2.5 text-xs">
             <p className="text-[11px] leading-relaxed text-text-muted">
-              Real-time mesh chạy 100% miễn phí trên trình duyệt. Nếu bạn muốn AI vẽ nếp nhăn vải
-              thật trên ảnh tĩnh, nhập fal.ai key (chỉ giữ trên trình duyệt).
+              {provider === 'hf-idm-vton'
+                ? 'Thử đồ siêu thực phong cách Picsart AI (IDM-VTON miễn phí, giữ dáng & nếp vải tự nhiên trên ảnh mẫu hoặc ảnh của bạn).'
+                : 'Dùng fal.ai API key cá nhân (chỉ giữ trên trình duyệt) để render tốc độ cao.'}
             </p>
             <select
               value={provider}
               onChange={(e) => setProvider(e.target.value as VtonProviderConfig['provider'])}
               className="w-full rounded-lg border border-border-subtle bg-bg-elevated px-2.5 py-1.5 text-xs text-text-primary"
             >
-              <option value="fal-fashn">fal.ai · FASHN v1.6 (Khuyên dùng)</option>
-              <option value="fal-idm-vton">fal.ai · IDM-VTON</option>
+              <option value="hf-idm-vton">IDM-VTON Miễn phí (Không cần API key)</option>
+              <option value="fal-fashn">fal.ai · FASHN v1.6 (Nhanh · cần key)</option>
+              <option value="fal-idm-vton">fal.ai · IDM-VTON (Cần key)</option>
             </select>
-            <div className="relative">
-              <KeyRound className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-text-muted" />
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="fal_key_..."
-                className="w-full rounded-lg border border-border-subtle bg-bg-elevated py-1.5 pr-2.5 pl-8 text-xs text-text-primary placeholder:text-text-muted/60"
-              />
-            </div>
+            {provider !== 'hf-idm-vton' && (
+              <div className="relative">
+                <KeyRound className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-text-muted" />
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="fal_key_..."
+                  className="w-full rounded-lg border border-border-subtle bg-bg-elevated py-1.5 pr-2.5 pl-8 text-xs text-text-primary placeholder:text-text-muted/60"
+                />
+              </div>
+            )}
 
             {aiVtonError && (
               <div className="flex items-start gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-[11px] text-red-300">
@@ -347,10 +351,10 @@ export const FitControlsPanel: React.FC<FitControlsPanelProps> = ({
               className="w-full cursor-pointer rounded-lg bg-tet-gold px-3 py-1.5 text-xs font-semibold text-bg-base transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {aiVtonBusy
-                ? 'Đang xử lý AI VTON...'
+                ? 'Đang ghép AI siêu thực (15–35s)...'
                 : canRunAiVton
-                  ? 'Thử đồ siêu thực bằng AI trên ảnh'
-                  : 'Chụp hoặc tải ảnh trước khi chạy AI'}
+                  ? 'Thử đồ siêu thực bằng AI (Picsart style)'
+                  : 'Chụp hoặc tải ảnh / chọn Mẫu trước khi chạy AI'}
             </button>
           </div>
         )}

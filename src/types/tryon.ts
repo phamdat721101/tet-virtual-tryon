@@ -46,6 +46,8 @@ export interface GarmentColorVariant {
   label: string;
   primary: string;
   accent: string;
+  /** Optional CSS filter (e.g. hue-rotate / saturate) applied when rasterizing real fabric textures */
+  cssFilter?: string;
 }
 
 export interface GarmentItem {
@@ -59,6 +61,10 @@ export interface GarmentItem {
   anchors: GarmentAnchors;
   defaultFit: GarmentFitAdjustment;
   variants: GarmentColorVariant[];
+  /** Static studio PNG path (e.g. /garments/ao-dai-hoa-mai.png) */
+  imageUrl?: string;
+  /** Optional prompt description for AI generative VTON */
+  aiDescription?: string;
   renderSvg?: (variant: GarmentColorVariant) => string;
   customDataUrl?: string;
   isCustom?: boolean;
@@ -93,6 +99,6 @@ export interface TrackingTelemetry {
 }
 
 export interface VtonProviderConfig {
-  provider: 'fal-fashn' | 'fal-idm-vton';
+  provider: 'hf-idm-vton' | 'fal-fashn' | 'fal-idm-vton';
   apiKey: string;
 }

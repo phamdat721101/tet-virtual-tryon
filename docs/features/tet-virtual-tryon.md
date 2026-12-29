@@ -3,8 +3,9 @@
 ## System boundaries
 
 - Client-side React 19 + TypeScript + Vite 6 + Tailwind CSS v4 studio.
+- Photorealistic studio garments (`public/garments/*.png`) and studio demo model portraits (`public/models/*.jpg`) render natively instead of placeholder SVGs.
 - Real-time computer vision runs in-browser via `@mediapipe/tasks-vision` (`PoseLandmarker` + `ImageSegmenter` `selfie_multiclass_256x256`) using locally served WASM assets in `public/wasm/`.
-- Optional generative photo VTON adapter (`src/engine/vtonAdapter.ts`) accepts a user-supplied `fal.ai` API key in browser state only (no secrets committed or persisted server-side).
+- Generative photo VTON adapter (`src/engine/vtonAdapter.ts`) supports free community `hf-idm-vton` (`yisol-idm-vton.hf.space` Gradio Space via CORS, zero API key required) plus optional BYO-key `fal.ai` (`fal-fashn`, `fal-idm-vton`) kept in browser state only.
 - No backend database; per-garment fit calibrations and custom uploaded garments persist locally in browser storage only.
 
 ## Data models

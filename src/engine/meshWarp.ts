@@ -77,11 +77,17 @@ function drawAffineTriangle(
 
 let meshScratchCanvas: HTMLCanvasElement | null = null;
 
+/**
+ * Renders the subdivided garment mesh onto an offscreen scratch canvas,
+ * applies subtle cylindrical torso lighting (source-atop) so real apparel
+ * photographs wrap naturally around the body, then composites onto dest ctx.
+ */
 export function renderGarmentMesh(
   ctx: CanvasRenderingContext2D,
   texture: HTMLCanvasElement | HTMLImageElement,
   mesh: MeshGrid,
   opacity: number,
+  ambientBrightness = 1.0,
 ): void {
   const imgW = texture instanceof HTMLImageElement ? texture.naturalWidth : texture.width;
   const imgH = texture instanceof HTMLImageElement ? texture.naturalHeight : texture.height;
@@ -104,6 +110,20 @@ export function renderGarmentMesh(
     : ctx;
 
   const { positions, uvs, indices } = mesh;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let p = 0; p < positions.length; p += 2) {
+    const px = positions[p];
+    const py = positions[p + 1];
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+
   for (let i = 0; i < indices.length; i += 3) {
     const i0 = indices[i] * 2;
     const i1 = indices[i + 1] * 2;
@@ -129,10 +149,30 @@ export function renderGarmentMesh(
     );
   }
 
-  if (scratch && targetCtx !== ctx) {
+  if (scratch && targetCtx !== ctx && maxX > minX && maxY > minY) {
+    // Cylindrical torso wrap shading (subtle side ambient shadow, soft chest highlight)
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'source-atop';
+    const hGrad = targetCtx.createLinearGradient(minX, 0, maxX, 0);
+    hGrad.addColorStop(0, 'rgba(10, 6, 6, 0.22)');
+    hGrad.addColorStop(0.22, 'rgba(0, 0, 0, 0.04)');
+    hGrad.addColorStop(0.5, 'rgba(255, 252, 245, 0.07)');
+    hGrad.addColorStop(0.78, 'rgba(0, 0, 0, 0.04)');
+    hGrad.addColorStop(1, 'rgba(10, 6, 6, 0.24)');
+    targetCtx.fillStyle = hGrad;
+    targetCtx.fillRect(minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
+    targetCtx.restore();
+
     ctx.save();
     ctx.globalAlpha = Math.max(0.05, Math.min(1, opacity));
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 5;
+    if (Math.abs(ambientBrightness - 1) > 0.03) {
+      ctx.filter = `brightness(${ambientBrightness.toFixed(2)})`;
+    }
     ctx.drawImage(scratch, 0, 0);
+    ctx.filter = 'none';
     ctx.restore();
   }
 }
@@ -154,7 +194,7 @@ export function renderAccessoryOverlay(
   ctx.globalAlpha = Math.max(0.05, Math.min(1, opacity));
   ctx.translate(placement.center.x, placement.center.y);
   ctx.rotate(placement.angleRad);
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.26)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
   ctx.shadowBlur = 8;
   ctx.shadowOffsetY = 3;
   ctx.drawImage(texture, -targetW / 2, -targetH / 2, targetW, targetH);
@@ -181,6 +221,7 @@ export class OcclusionCompositor {
     destHeight: number,
     mirrorX: boolean,
     includeHands = false,
+    neckCutoffNorm?: number,
   ): void {
     if (!this.maskCanvas) {
       this.maskCanvas = document.createElement('canvas');
@@ -210,9 +251,15 @@ export class OcclusionCompositor {
 
     // Classes in selfie_multiclass_256x256:
     // 0: background, 1: hair, 2: body-skin, 3: face-skin, 4: clothes, 5: others
+    const neckCutoffRow =
+      neckCutoffNorm !== undefined
+        ? Math.max(0, Math.min(maskHeight, Math.round(neckCutoffNorm * maskHeight)))
+        : 0;
     for (let i = 0; i < maskArray.length; i++) {
       const cls = maskArray[i];
-      const keep = cls === 1 || cls === 3 || (includeHands && cls === 2);
+      const row = (i / maskWidth) | 0;
+      const keep =
+        cls === 1 || cls === 3 || (cls === 2 && (includeHands || row <= neckCutoffRow));
       const p = i * 4;
       pixels[p] = 255;
       pixels[p + 1] = 255;
@@ -227,7 +274,7 @@ export class OcclusionCompositor {
       personCtx.translate(destWidth, 0);
       personCtx.scale(-1, 1);
     }
-    personCtx.filter = 'blur(1.2px)';
+    personCtx.filter = 'blur(1.4px)';
     personCtx.drawImage(maskCanvas, 0, 0, destWidth, destHeight);
     personCtx.filter = 'none';
     personCtx.globalCompositeOperation = 'source-in';

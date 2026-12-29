@@ -154,7 +154,12 @@ export function App() {
     const garmentUrl = getGarmentPreviewUrl(activeOutfit, outfitVariant);
     setAiVtonBusy(true);
     setAiVtonError(null);
-    const res = await runGenerativeVton(personUrl, garmentUrl, config);
+    const res = await runGenerativeVton(
+      personUrl,
+      garmentUrl,
+      config,
+      activeOutfit.aiDescription ?? activeOutfit.name,
+    );
     setAiVtonBusy(false);
     if (res.ok) {
       setAiVtonResultUrl(res.imageUrl);
@@ -194,7 +199,11 @@ export function App() {
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setSampleIdx(idx)}
+                    onClick={() => {
+                      setSampleIdx(idx);
+                      setAiVtonResultUrl(null);
+                      setAiVtonError(null);
+                    }}
                     className={`cursor-pointer rounded-lg px-2.5 py-1 font-medium transition ${
                       sampleIdx === idx
                         ? 'bg-tet-red text-white'
@@ -318,7 +327,7 @@ export function App() {
               manualPinsEnabled={manualPinsEnabled}
               onToggleManualPins={() => setManualPinsEnabled((v) => !v)}
               onResetManualPins={() => setManualPins(null)}
-              canRunAiVton={source === 'photo' && Boolean(uploadedPhotoUrl)}
+              canRunAiVton={source === 'photo' ? Boolean(uploadedPhotoUrl) : source === 'sample'}
               aiVtonBusy={aiVtonBusy}
               aiVtonError={aiVtonError}
               onRunAiVton={handleRunAiVton}

@@ -305,9 +305,9 @@ export function computeAccessoryPlacement(
     return {
       center: {
         x: sMid.x + fit.offsetX * sSpan,
-        y: sMid.y + sSpan * (0.14 + fit.offsetY),
+        y: sMid.y + sSpan * (0.34 + fit.offsetY),
       },
-      widthPx: sSpan * 0.96 * fit.scaleX,
+      widthPx: sSpan * 0.72 * fit.scaleX,
       angleRad: sAngle + extraAngle,
       confidence: Math.min(ls.visibility ?? 1, rs.visibility ?? 1),
     };
