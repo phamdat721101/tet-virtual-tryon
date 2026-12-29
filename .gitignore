@@ -1,0 +1,9 @@
+node_modules/
+dist/
+public/wasm/
+.vercel/
+.nim/
+.nim-memory/
+.env*
+.DS_Store
+*.log

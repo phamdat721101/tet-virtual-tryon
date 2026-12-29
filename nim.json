@@ -1,0 +1,102 @@
+{
+  "harness": {
+    "errorHandler": {
+      "retries": 2,
+      "backoff": "exp-jitter",
+      "baseDelayMs": 400,
+      "circuitBreaker": {
+        "failN": 4,
+        "cooldownMs": 30000,
+        "windowSize": 10
+      }
+    },
+    "enforcer": {
+      "strategies": [
+        "nonempty",
+        { "kind": "command", "command": "npm run build && npm test" }
+      ],
+      "mode": "strict",
+      "maxHeals": 1
+    },
+    "memory": {
+      "verifyCache": true,
+      "priors": true,
+      "store": ".nim/memory.jsonl",
+      "sessionStore": ".nim/sessions.jsonl"
+    },
+    "knowledge": {
+      "root": ".nim-memory",
+      "projectId": "tet-virtual-tryon",
+      "captureEpisodes": true,
+      "graph": { "enabled": true, "maxDepth": 2, "maxNodes": 40, "maxEdges": 80, "budget": 2400 },
+      "learning": { "enabled": true, "mode": "advisory", "topK": 6, "budget": 2000 },
+      "maxSourceBytes": 5000000,
+      "timeoutMs": 30000,
+      "network": false,
+      "allowedHosts": []
+    },
+    "lessons": {
+      "store": ".nim/lessons.jsonl",
+      "ttlMs": 7776000000
+    },
+    "context": {
+      "progressive": true,
+      "maxInputTokens": 8000,
+      "onExceed": "compact"
+    },
+    "cache": {
+      "provider": "auto",
+      "strategy": "prefix",
+      "ttl": "5m",
+      "roi": true,
+      "breakEvenReads": 2
+    },
+    "logCompact": {
+      "strategy": "errors-only",
+      "maxLines": 100,
+      "escalateOnEmpty": true,
+      "artifactDir": ".nim/log-artifacts"
+    },
+    "search": {
+      "topK": 5,
+      "minScore": 0
+    },
+    "monitor": {
+      "exporters": ["file"],
+      "traceFile": ".nim/traces.jsonl",
+      "tokenAccounting": true
+    }
+  },
+  "workspace": {
+    "stack": ["typescript", "react", "vite", "tailwindcss", "mediapipe"],
+    "livenessFile": "docs/state/active_session.md",
+    "mode": "warn",
+    "deliver": {
+      "mode": "strict",
+      "briefDir": "docs/features",
+      "requireWorkrule": true,
+      "profiles": {
+        "default": {
+          "contract": ".nim/deliver/default-contract.json",
+          "configFiles": ["package.json", "vite.config.ts", "tsconfig.json"],
+          "commands": ["npm run typecheck", "npm test", "npm run build"]
+        }
+      }
+    }
+  },
+  "workrule": {
+    "logFile": ".nim/agent-support-log.md"
+  },
+  "hooks": {
+    "enabled": true,
+    "profile": "default",
+    "memoryFiles": [".nim/agent-support-log.md", ".nim/lessons.jsonl"],
+    "search": { "topK": 3, "maxTokens": 1500 },
+    "auditor": {
+      "enabled": true,
+      "threshold": 4,
+      "mode": "strict",
+      "store": ".nim/auditor"
+    }
+  }
+}

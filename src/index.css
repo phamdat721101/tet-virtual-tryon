@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-bg-base: oklch(14% 0.015 24);
+  --color-bg-panel: oklch(18% 0.018 24);
+  --color-bg-elevated: oklch(23% 0.022 24);
+  --color-border-subtle: oklch(30% 0.025 28);
+
+  --color-text-primary: oklch(96% 0.01 75);
+  --color-text-muted: oklch(72% 0.02 50);
+
+  --color-tet-red: oklch(54% 0.21 25);
+  --color-tet-red-bright: oklch(62% 0.22 27);
+  --color-tet-gold: oklch(80% 0.16 82);
+  --color-tet-jade: oklch(64% 0.14 162);
+
+  --radius-panel: 1rem;
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  * {
+    @apply border-border-subtle;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-image:
+      radial-gradient(circle at 12% 10%, oklch(32% 0.11 25 / 0.28), transparent 42%),
+      radial-gradient(circle at 88% 85%, oklch(42% 0.1 82 / 0.14), transparent 40%);
+    min-height: 100vh;
+  }
+}
+
+/* Custom sleek scrollbars for garment rail */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
