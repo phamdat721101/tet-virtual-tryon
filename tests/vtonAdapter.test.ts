@@ -111,11 +111,13 @@ describe('runGenerativeVton adapter', () => {
     });
   });
 
-  it('returns readable Vietnamese error when free HF space hits daily GPU quota', async () => {
+  it('falls back to mirror HF space and returns readable error when free GPU quota is saturated', async () => {
     const errSse = 'event: error\ndata: "You have exceeded your GPU quota"\n\n';
-    vi.spyOn(globalThis, 'fetch')
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(new Blob(['p'], { type: 'image/jpeg' }), { status: 200 }))
       .mockResolvedValueOnce(new Response(new Blob(['g'], { type: 'image/png' }), { status: 200 }))
+      // Primary space
       .mockResolvedValueOnce(
         new Response(JSON.stringify(['/tmp/person.jpg']), {
           status: 200,
@@ -129,7 +131,27 @@ describe('runGenerativeVton adapter', () => {
         }),
       )
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ event_id: 'evt_quota' }), {
+        new Response(JSON.stringify({ event_id: 'evt_quota_1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(errSse, { status: 200 }))
+      // Mirror space (nymbo-virtual-try-on)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(['/tmp/person2.jpg']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(['/tmp/garment2.png']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ event_id: 'evt_quota_2' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -141,9 +163,10 @@ describe('runGenerativeVton adapter', () => {
       '/garments/ao-dai-hoa-mai.png',
       { provider: 'hf-idm-vton', apiKey: '' },
     );
+    expect(spy).toHaveBeenCalledTimes(10);
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(res.message).toContain('GPU miễn phí');
+      expect(res.message).toContain('GPU quota');
     }
   });
 });

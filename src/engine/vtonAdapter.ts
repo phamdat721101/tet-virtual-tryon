@@ -17,7 +17,10 @@ export interface ClassifiedVtonError {
 
 export type VtonResponse = ClassifiedVtonResult | ClassifiedVtonError;
 
-const HF_IDM_VTON_BASE = 'https://yisol-idm-vton.hf.space';
+const HF_IDM_VTON_SPACES = [
+  'https://yisol-idm-vton.hf.space',
+  'https://nymbo-virtual-try-on.hf.space',
+];
 
 function classifyHttpStatus(status: number): ErrorClass {
   if (status === 401 || status === 403) return 'critical';
@@ -31,25 +34,132 @@ async function urlToBlob(srcUrl: string): Promise<Blob> {
   return await res.blob();
 }
 
-async function uploadToGradio(blob: Blob, filename: string): Promise<string> {
+async function uploadToGradio(
+  spaceBase: string,
+  blob: Blob,
+  filename: string,
+): Promise<string> {
   const form = new FormData();
   form.append('files', blob, filename);
-  const res = await fetch(`${HF_IDM_VTON_BASE}/upload`, {
+  const res = await fetch(`${spaceBase}/upload`, {
     method: 'POST',
     body: form,
   });
   if (!res.ok) {
-    throw new Error(`Upload tới HuggingFace Space thất bại (${res.status}).`);
+    throw new Error(`Upload to Space failed (${res.status}).`);
   }
   const paths = (await res.json()) as string[];
   if (!Array.isArray(paths) || !paths[0]) {
-    throw new Error('HuggingFace Space không trả về đường dẫn file.');
+    throw new Error('Space returned no file path.');
   }
   return paths[0];
 }
 
+async function runSingleHfSpace(
+  spaceBase: string,
+  personBlob: Blob,
+  garmentBlob: Blob,
+  garmentDescription: string,
+): Promise<VtonResponse> {
+  const [personPath, garmentPath] = await Promise.all([
+    uploadToGradio(spaceBase, personBlob, 'person.jpg'),
+    uploadToGradio(spaceBase, garmentBlob, 'garment.png'),
+  ]);
+
+  const callRes = await fetch(`${spaceBase}/call/tryon`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      data: [
+        {
+          background: { path: personPath, meta: { _type: 'gradio.FileData' } },
+          layers: [],
+          composite: null,
+        },
+        { path: garmentPath, meta: { _type: 'gradio.FileData' } },
+        garmentDescription || 'Studio fashion outfit',
+        true,
+        false,
+        30,
+        42,
+      ],
+    }),
+  });
+
+  if (!callRes.ok) {
+    const errorClass = classifyHttpStatus(callRes.status);
+    return {
+      ok: false,
+      errorClass,
+      retryable: errorClass === 'transient',
+      message: `IDM-VTON queue busy (${callRes.status}).`,
+    };
+  }
+
+  const { event_id } = (await callRes.json()) as { event_id?: string };
+  if (!event_id) {
+    return {
+      ok: false,
+      errorClass: 'permanent',
+      retryable: false,
+      message: 'Missing event_id from HuggingFace Space.',
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 95000);
+  try {
+    const sseRes = await fetch(`${spaceBase}/call/tryon/${event_id}`, {
+      signal: controller.signal,
+    });
+    if (!sseRes.ok) {
+      return {
+        ok: false,
+        errorClass: 'transient',
+        retryable: true,
+        message: `IDM-VTON queue error (${sseRes.status}).`,
+      };
+    }
+    const sseText = await sseRes.text();
+    const lines = sseText.split('\n');
+    let lastEvent = '';
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        lastEvent = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        const payload = line.slice(5).trim();
+        if (lastEvent === 'error') {
+          return {
+            ok: false,
+            errorClass: 'transient',
+            retryable: true,
+            message: `Free GPU quota saturated right now (${payload || 'Queue busy'}). Try again or switch to fal.ai.`,
+          };
+        }
+        if (lastEvent === 'complete') {
+          const parsed = JSON.parse(payload) as Array<{ url?: string; path?: string }>;
+          const outUrl =
+            parsed?.[0]?.url ??
+            (parsed?.[0]?.path ? `${spaceBase}/file=${parsed[0].path}` : null);
+          if (outUrl) {
+            return { ok: true, imageUrl: outUrl, provider: 'hf-idm-vton' };
+          }
+        }
+      }
+    }
+    return {
+      ok: false,
+      errorClass: 'transient',
+      retryable: true,
+      message: 'Free IDM-VTON space did not return an image in time.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Runs free community IDM-VTON via yisol/IDM-VTON HuggingFace Gradio Space (zero API key).
+ * Runs free community IDM-VTON across public Gradio mirrors (zero API key).
  */
 async function runHfIdmVton(
   personUrl: string,
@@ -61,102 +171,33 @@ async function runHfIdmVton(
       urlToBlob(personUrl),
       urlToBlob(garmentUrl),
     ]);
-    const [personPath, garmentPath] = await Promise.all([
-      uploadToGradio(personBlob, 'person.jpg'),
-      uploadToGradio(garmentBlob, 'garment.png'),
-    ]);
 
-    const callRes = await fetch(`${HF_IDM_VTON_BASE}/call/tryon`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        data: [
-          {
-            background: { path: personPath, meta: { _type: 'gradio.FileData' } },
-            layers: [],
-            composite: null,
-          },
-          { path: garmentPath, meta: { _type: 'gradio.FileData' } },
-          garmentDescription || 'Vietnamese Tet festive outfit',
-          true,
-          false,
-          30,
-          42,
-        ],
-      }),
-    });
-
-    if (!callRes.ok) {
-      const errorClass = classifyHttpStatus(callRes.status);
-      return {
-        ok: false,
-        errorClass,
-        retryable: errorClass === 'transient',
-        message: `IDM-VTON miễn phí đang bận (${callRes.status}). Hãy thử lại sau hoặc dùng fal.ai key.`,
-      };
-    }
-
-    const { event_id } = (await callRes.json()) as { event_id?: string };
-    if (!event_id) {
-      return {
-        ok: false,
-        errorClass: 'permanent',
-        retryable: false,
-        message: 'Không nhận được mã tác vụ từ HuggingFace Space.',
-      };
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 95000);
-    try {
-      const sseRes = await fetch(`${HF_IDM_VTON_BASE}/call/tryon/${event_id}`, {
-        signal: controller.signal,
-      });
-      if (!sseRes.ok) {
-        return {
+    let lastErr: VtonResponse = {
+      ok: false,
+      errorClass: 'transient',
+      retryable: true,
+      message: 'IDM-VTON spaces unavailable.',
+    };
+    for (const spaceBase of HF_IDM_VTON_SPACES) {
+      try {
+        const attempt = await runSingleHfSpace(
+          spaceBase,
+          personBlob,
+          garmentBlob,
+          garmentDescription,
+        );
+        if (attempt.ok) return attempt;
+        lastErr = attempt;
+      } catch (err) {
+        lastErr = {
           ok: false,
           errorClass: 'transient',
           retryable: true,
-          message: `Hàng đợi IDM-VTON báo lỗi (${sseRes.status}).`,
+          message: err instanceof Error ? err.message : 'Space connection error',
         };
       }
-      const sseText = await sseRes.text();
-      // Gradio SSE emits `event: complete\ndata: [...]` or `event: error\ndata: ...`
-      const lines = sseText.split('\n');
-      let lastEvent = '';
-      for (const line of lines) {
-        if (line.startsWith('event:')) {
-          lastEvent = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          const payload = line.slice(5).trim();
-          if (lastEvent === 'error') {
-            return {
-              ok: false,
-              errorClass: 'transient',
-              retryable: true,
-              message: `HuggingFace Space hết hạn mức GPU miễn phí lúc này (${payload || 'Queue busy'}). Thử lại hoặc nhập fal.ai key.`,
-            };
-          }
-          if (lastEvent === 'complete') {
-            const parsed = JSON.parse(payload) as Array<{ url?: string; path?: string }>;
-            const outUrl =
-              parsed?.[0]?.url ??
-              (parsed?.[0]?.path ? `${HF_IDM_VTON_BASE}/file=${parsed[0].path}` : null);
-            if (outUrl) {
-              return { ok: true, imageUrl: outUrl, provider: 'hf-idm-vton' };
-            }
-          }
-        }
-      }
-      return {
-        ok: false,
-        errorClass: 'transient',
-        retryable: true,
-        message: 'IDM-VTON miễn phí chưa trả về ảnh kịp thời (ZeroGPU quota).',
-      };
-    } finally {
-      clearTimeout(timer);
     }
+    return lastErr;
   } catch (err) {
     return {
       ok: false,
@@ -164,8 +205,8 @@ async function runHfIdmVton(
       retryable: true,
       message:
         err instanceof Error
-          ? `Không kết nối được IDM-VTON miễn phí: ${err.message}`
-          : 'Lỗi kết nối HuggingFace IDM-VTON.',
+          ? `Could not load source image: ${err.message}`
+          : 'Failed to prepare images for AI try-on.',
     };
   }
 }

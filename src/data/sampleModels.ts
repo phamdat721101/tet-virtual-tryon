@@ -38,16 +38,16 @@ function makeFallback(
 export const SAMPLE_MODELS: SampleModel[] = [
   {
     id: 'demo-nu',
-    name: 'Mẫu Nữ · Studio Tết',
-    subtitle: 'Ảnh mẫu thật · Thử Áo Dài & Blazer tức thì',
+    name: 'Female Model · Studio',
+    subtitle: 'Studio portrait · Ready for instant or AI try-on',
     imageUrl: '/models/model-nu.jpg',
-    fallbackLandmarks: makeFallback(0.185, 0.21, 0.355, 0.37, 0.63, 0.74),
+    fallbackLandmarks: makeFallback(0.185, 0.21, 0.355, 0.31, 0.69, 0.74),
   },
   {
     id: 'demo-nam',
-    name: 'Mẫu Nam · Studio Tết',
-    subtitle: 'Ảnh mẫu thật · Thử Áo Dài Nam, Blazer & Sơ Mi',
+    name: 'Male Model · Studio',
+    subtitle: 'Studio portrait · Ready for instant or AI try-on',
     imageUrl: '/models/model-nam.jpg',
-    fallbackLandmarks: makeFallback(0.18, 0.205, 0.34, 0.34, 0.66, 0.73),
+    fallbackLandmarks: makeFallback(0.18, 0.205, 0.34, 0.29, 0.71, 0.73),
   },
 ];

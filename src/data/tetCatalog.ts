@@ -21,10 +21,10 @@ export const TET_CATALOG: GarmentItem[] = [
       hemRatio: 1.18,
     },
     defaultFit: {
-      scaleX: 1.14,
+      scaleX: 1.22,
       scaleY: 1.92,
       offsetX: 0,
-      offsetY: 0.01,
+      offsetY: 0.0,
       rotationDeg: 0,
       opacity: 0.99,
       curveDepth: 0.28,

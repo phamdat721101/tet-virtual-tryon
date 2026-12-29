@@ -1,25 +1,22 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
-  --font-display: "Playfair Display", Georgia, serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
 
-  --color-bg-base: oklch(14% 0.015 24);
-  --color-bg-panel: oklch(18% 0.018 24);
-  --color-bg-elevated: oklch(23% 0.022 24);
-  --color-border-subtle: oklch(30% 0.025 28);
+  --color-bg-base: #0d0d11;
+  --color-bg-panel: #15151c;
+  --color-bg-elevated: #1e1e28;
+  --color-border-subtle: #272734;
 
-  --color-text-primary: oklch(96% 0.01 75);
-  --color-text-muted: oklch(72% 0.02 50);
+  --color-text-primary: #ffffff;
+  --color-text-muted: #9ca3af;
 
-  --color-tet-red: oklch(54% 0.21 25);
-  --color-tet-red-bright: oklch(62% 0.22 27);
-  --color-tet-gold: oklch(80% 0.16 82);
-  --color-tet-jade: oklch(64% 0.14 162);
+  --color-brand-magenta: #c026d3;
+  --color-brand-magenta-bright: #e879f9;
+  --color-brand-accent: #d946ef;
 
-  --radius-panel: 1rem;
-  --radius-card: 0.75rem;
+  --radius-panel: 1.25rem;
+  --radius-card: 0.875rem;
 }
 
 @layer base {
@@ -29,14 +26,15 @@
 
   body {
     font-family: var(--font-sans);
+    background-color: var(--color-bg-base);
     background-image:
-      radial-gradient(circle at 12% 10%, oklch(32% 0.11 25 / 0.28), transparent 42%),
-      radial-gradient(circle at 88% 85%, oklch(42% 0.1 82 / 0.14), transparent 40%);
+      radial-gradient(circle at 50% -10%, rgba(192, 38, 211, 0.14), transparent 46%),
+      radial-gradient(circle at 85% 90%, rgba(139, 92, 246, 0.08), transparent 42%);
     min-height: 100vh;
   }
 }
 
-/* Custom sleek scrollbars for garment rail */
+/* Custom sleek scrollbars */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
